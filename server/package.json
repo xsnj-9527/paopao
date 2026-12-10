@@ -1,0 +1,19 @@
+{
+  "name": "paopao-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "泡泡的服务端版本：把安卓上的 Agent 循环重写成 Node/TS，带 SSE 流式 API 与结构化执行轨迹",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "test": "node test/run-all.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.5.1",
+    "typescript": "^5.7.0"
+  }
+}
