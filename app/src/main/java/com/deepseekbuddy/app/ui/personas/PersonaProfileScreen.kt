@@ -50,6 +50,7 @@ import com.deepseekbuddy.app.agent.persona.Persona
 import com.deepseekbuddy.app.agent.persona.PersonaTemplates
 import com.deepseekbuddy.app.data.PersonaRepository
 import com.deepseekbuddy.app.ui.common.AvatarView
+import com.deepseekbuddy.app.ui.theme.PersonaColors
 import com.deepseekbuddy.app.util.MediaFiles
 import kotlinx.coroutines.launch
 
@@ -112,10 +113,15 @@ fun PersonaProfileScreen(
                         contentScale = ContentScale.Crop,
                     )
                 } else {
+                    val accent = PersonaColors.of(p.id, p.name)
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .background(Brush.linearGradient(bandColors(p.ageBand)))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(accent, accent.copy(alpha = 0.55f))
+                                )
+                            )
                     )
                 }
             }
@@ -127,7 +133,7 @@ fun PersonaProfileScreen(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AvatarView(p.avatarRef, 72.dp, fontSize = 34.sp)
+                    AvatarView(p.avatarRef, 76.dp, fontSize = 36.sp, ringColor = PersonaColors.of(p.id, p.name))
                     Column(Modifier.padding(start = 14.dp)) {
                         Text(p.name, style = MaterialTheme.typography.titleLarge)
                         Text(
@@ -135,6 +141,21 @@ fun PersonaProfileScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (p.spec.mood.isNotBlank()) {
+                            val accent = PersonaColors.of(p.id, p.name)
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = accent.copy(alpha = 0.14f),
+                                modifier = Modifier.padding(top = 6.dp),
+                            ) {
+                                Text(
+                                    p.spec.mood,
+                                    Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = accent,
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -150,15 +171,16 @@ fun PersonaProfileScreen(
                     Spacer(Modifier.height(12.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         p.spec.tags.forEach { tag ->
+                            val accent = PersonaColors.of(p.id, p.name)
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(50),
+                                color = accent.copy(alpha = 0.14f),
                             ) {
                                 Text(
                                     tag,
                                     Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    color = accent,
                                 )
                             }
                         }
@@ -172,28 +194,28 @@ fun PersonaProfileScreen(
                             onClick = {
                                 scope.launch { repo.getConversationByPersona(personaId)?.let { onOpenChat(it.id) } }
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
-                                Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Text("私聊", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge)
+                                Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                                Text("私聊", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimary)
                             }
                         }
                     }
                     Surface(
                         onClick = onEdit,
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.weight(1f),
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -208,11 +230,6 @@ fun PersonaProfileScreen(
     }
 }
 
-private fun bandColors(ageBand: String): List<Color> = when (ageBand) {
-    "child" -> listOf(Color(0xFFFFB3C1), Color(0xFFFFD6E0))
-    "elder" -> listOf(Color(0xFFF4A261), Color(0xFFFFE8D1))
-    else -> listOf(Color(0xFF7C9FFF), Color(0xFFC9D6FF))
-}
 
 private fun bandLabel(ageBand: String): String = when (ageBand) {
     "child" -> "萌娃"

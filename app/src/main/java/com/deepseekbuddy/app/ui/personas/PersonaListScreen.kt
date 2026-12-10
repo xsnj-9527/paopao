@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -24,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,9 +34,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,10 +47,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.deepseekbuddy.app.data.ConversationItem
 import com.deepseekbuddy.app.ui.common.AvatarView
 import com.deepseekbuddy.app.ui.common.GroupAvatar
+import com.deepseekbuddy.app.ui.common.RoundTextField
+import com.deepseekbuddy.app.ui.theme.PersonaColors
 import com.deepseekbuddy.app.util.TimeFormat
 import kotlinx.coroutines.launch
 
-/** 聊天主界面（Tab）：会话列表（微信式） */
+/** 消息（Tab）：会话列表（IM 式，搜索 + 卡片行 + 角色主题色） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonaListScreen(
@@ -57,6 +63,7 @@ fun PersonaListScreen(
     vm: PersonaListViewModel = viewModel(),
 ) {
     val items by vm.items.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ConversationItem?>(null) }
     val scope = rememberCoroutineScope()
     val list = items
@@ -80,7 +87,7 @@ fun PersonaListScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("搭子") },
+                title = { Text("泡泡", style = MaterialTheme.typography.headlineSmall) },
                 actions = {
                     IconButton(onClick = onOpenMemory) {
                         Icon(Icons.Default.Star, contentDescription = "记忆")
@@ -97,21 +104,31 @@ fun PersonaListScreen(
                 Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("还没有搭子", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "去「通讯录」页点 ＋ 新建，创建一个属于你的角色",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
 
             else -> {
+                val q = query.trim()
+                val shown = if (q.isBlank()) list else list.filter {
+                    it.displayName.contains(q) || it.lastMessage?.contains(q) == true
+                }
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                RoundTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("搜索") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    cornerRadius = 22.dp,
+                )
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(list, key = { it.convId }) { item ->
+                    items(shown, key = { it.convId }) { item ->
                         PersonaRow(
                             item = item,
                             onClick = { onOpenChat(item.convId) },
@@ -122,6 +139,7 @@ fun PersonaListScreen(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -130,18 +148,26 @@ fun PersonaListScreen(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PersonaRow(item: ConversationItem, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val accent = PersonaColors.of(item.persona?.id, item.displayName)
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.isGroup) {
             // 群头像：成员头像四宫格合成（不足 4 人右下空白）
             GroupAvatar(item.groupAvatars, 48.dp)
         } else {
-            AvatarView(item.persona?.avatarRef ?: "", 48.dp, fontSize = 24.sp)
+            AvatarView(item.persona?.avatarRef ?: "", 52.dp, fontSize = 26.sp, ringColor = accent)
         }
         Column(
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
@@ -158,16 +184,16 @@ private fun PersonaRow(item: ConversationItem, onClick: () -> Unit, onLongClick:
                     Text(
                         "群聊",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier
                             .padding(start = 6.dp)
-                            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                            .background(accent, RoundedCornerShape(50))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
             }
             Text(
-                item.lastMessage ?: if (item.isGroup) "${item.groupMemberCount} 位成员" else item.persona?.relationship ?: "",
+                item.lastMessage ?: if (item.isGroup) "${item.groupMemberCount} 位成员" else item.persona?.spec?.mood?.ifBlank { item.persona?.relationship ?: "" } ?: "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -179,5 +205,6 @@ private fun PersonaRow(item: ConversationItem, onClick: () -> Unit, onLongClick:
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
     }
 }
