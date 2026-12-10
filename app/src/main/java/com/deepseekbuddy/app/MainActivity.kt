@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -40,6 +43,7 @@ import com.deepseekbuddy.app.data.SettingsStore
 import com.deepseekbuddy.app.ui.chat.ChatScreen
 import com.deepseekbuddy.app.ui.chat.GroupSettingsScreen
 import com.deepseekbuddy.app.ui.contacts.ContactsScreen
+import com.deepseekbuddy.app.ui.discover.DiscoverScreen
 import com.deepseekbuddy.app.ui.contacts.GroupCreateScreen
 import com.deepseekbuddy.app.ui.memory.FavoritesScreen
 import com.deepseekbuddy.app.ui.memory.MemoryScreen
@@ -72,11 +76,12 @@ sealed interface Screen {
     data object ProfileEdit : Screen
 }
 
-/** 底部三 Tab：聊天（主界面）/ 通讯录 / 我的 */
+/** 底部四 Tab（IM 架构）：消息 / 联系人 / 发现 / 我 */
 private val TABS = listOf(
-    Triple(0, "聊天", Icons.Filled.Home),
-    Triple(1, "通讯录", Icons.Filled.List),
-    Triple(2, "我的", Icons.Filled.Person),
+    Triple(0, "消息", Icons.Filled.Email),
+    Triple(1, "联系人", Icons.Filled.Face),
+    Triple(2, "发现", Icons.Filled.Star),
+    Triple(3, "我", Icons.Filled.Person),
 )
 
 class MainActivity : ComponentActivity() {
@@ -124,7 +129,7 @@ class MainActivity : ComponentActivity() {
                         // 还没有角色 → 首次启动向导
                         ps.isEmpty() -> OnboardingScreen(settings = settings, repo = repo, onDone = {})
 
-                        // 主界面：三 Tab + 页面栈
+                        // 主界面：四 Tab + 页面栈
                         else -> MainShell(app = app, repo = repo, settings = settings)
                     }
                 }
@@ -231,16 +236,23 @@ private fun MainShell(
         }
         BackHandler { stack.removeLast() }
     } else {
-        // 三 Tab 主界面
+        // 四 Tab 主界面
         Scaffold(
             bottomBar = {
-                NavigationBar {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     TABS.forEach { (index, label, icon) ->
                         NavigationBarItem(
                             selected = selectedTab == index,
                             onClick = { selectedTab = index },
                             icon = { Icon(icon as ImageVector, contentDescription = label) },
                             label = { Text(label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                         )
                     }
                 }
@@ -261,6 +273,12 @@ private fun MainShell(
                         onCreatePersona = { stack.add(Screen.Wizard(null)) },
                         onCreateGroup = { stack.add(Screen.GroupCreate) },
                         onEditPersona = { stack.add(Screen.Wizard(it)) },
+                    )
+
+                    2 -> DiscoverScreen(
+                        onOpenMemory = { stack.add(Screen.Memory) },
+                        onOpenFavorites = { stack.add(Screen.Favorites) },
+                        onOpenNotes = { stack.add(Screen.Notes) },
                     )
 
                     else -> MyProfileScreen(
