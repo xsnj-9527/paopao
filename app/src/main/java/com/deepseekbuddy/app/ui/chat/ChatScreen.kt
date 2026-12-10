@@ -81,6 +81,7 @@ import com.deepseekbuddy.app.agent.context.EmotionDetector
 import com.deepseekbuddy.app.data.SettingsStore
 import com.deepseekbuddy.app.ui.common.AvatarView
 import com.deepseekbuddy.app.ui.common.RoundTextField
+import com.deepseekbuddy.app.ui.theme.PersonaColors
 import com.deepseekbuddy.app.util.MediaFiles
 import kotlinx.coroutines.delay
 
@@ -295,7 +296,7 @@ fun ChatScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = if (bgBitmap != null) 0.85f else 1f))
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = if (bgBitmap != null) 0.85f else 1f))
             )
 
             // 情绪闪念：等待回复时背景呼吸光晕（焦虑→冷蓝，开心→暖黄，生气→红）
@@ -378,9 +379,9 @@ private fun BubbleWrapper(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(22.dp))
             .then(
-                if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+                if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(22.dp))
                 else Modifier
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongPress),
@@ -448,18 +449,15 @@ private fun SelectionBar(
 @Composable
 private fun GreetingCard() {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("嗨，我是你的搭子 👋", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "试试让我做点什么：\n「帮我设一个 3 分钟后的提醒，提醒我喝水」",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            "嗨 👋",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+        )
     }
 }
 
@@ -483,15 +481,15 @@ private fun MessageBubble(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 BubbleWrapper(selected = selected, onLongPress = onLongPress, onClick = onClick) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp),
                     ) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
                             msg.quotedContent?.let { QuotePreview(it) }
                             if (msg.recalled) {
-                                Text("（已撤回）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
+                                Text("（已撤回）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f), fontStyle = FontStyle.Italic)
                             } else {
-                                Text(msg.text)
+                                Text(msg.text, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.bodyLarge)
                             }
                         }
                     }
@@ -506,8 +504,9 @@ private fun MessageBubble(
                 // 点头像进角色主页：群聊进发言者主页（带私聊选项），单聊进角色主页
                 AvatarView(
                     ref = msg.senderAvatar ?: assistantAvatar,
-                    size = 34.dp,
-                    fontSize = 16.sp,
+                    size = 36.dp,
+                    fontSize = 17.sp,
+                    ringColor = PersonaColors.of(msg.senderPersonaId ?: personaId, msg.senderName ?: ""),
                     onClick = {
                         if (isGroup) msg.senderPersonaId?.let { onOpenPersona(it, true) }
                         else personaId?.let { onOpenPersona(it, false) }
@@ -519,17 +518,17 @@ private fun MessageBubble(
                     msg.senderName?.let { name ->
                         Text(
                             name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PersonaColors.of(msg.senderPersonaId, name),
+                            modifier = Modifier.padding(start = 4.dp, bottom = 3.dp),
                         )
                     }
                     BubbleWrapper(selected = selected, onLongPress = onLongPress, onClick = onClick) {
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp),
                         ) {
-                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
                                 msg.quotedContent?.let { QuotePreview(it) }
                                 if (msg.reasoning.isNotEmpty()) {
                                     if (showThinking) {
@@ -568,7 +567,7 @@ private fun MessageBubble(
                                 if (msg.recalled) {
                                     Text("（已撤回）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
                                 } else {
-                                    Text(msg.text + if (msg.streaming) " ▌" else "")
+                                    Text(msg.text + if (msg.streaming) " ▌" else "", style = MaterialTheme.typography.bodyLarge)
                                 }
                             }
                         }
@@ -584,9 +583,8 @@ private fun MessageBubble(
                 null -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.medium,
-                tonalElevation = 2.dp,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(12.dp)) {
@@ -625,7 +623,7 @@ private fun InputBar(
     var text by rememberSaveable { mutableStateOf("") }
     var showMentions by remember { mutableStateOf(false) }
 
-    Surface(tonalElevation = 3.dp, modifier = Modifier.imePadding()) {
+    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
@@ -662,17 +660,35 @@ private fun InputBar(
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("和搭子说点什么…") },
+                placeholder = { Text("说点什么…") },
                 maxLines = 4,
-                cornerRadius = 20.dp,
+                cornerRadius = 24.dp,
             )
+            Spacer(Modifier.width(8.dp))
             if (streaming) {
                 IconButton(onClick = onStop) {
-                    Icon(Icons.Default.Close, contentDescription = "停止")
+                    Icon(Icons.Default.Close, contentDescription = "停止", tint = MaterialTheme.colorScheme.primary)
                 }
             } else {
-                IconButton(onClick = { onSend(text); text = "" }, enabled = text.isNotBlank()) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
+                val canSend = text.isNotBlank()
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (canSend) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        .clickable(enabled = canSend) { onSend(text); text = "" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "发送",
+                        tint = if (canSend) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
