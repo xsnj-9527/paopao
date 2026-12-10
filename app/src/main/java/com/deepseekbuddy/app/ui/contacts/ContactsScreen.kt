@@ -19,6 +19,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -29,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,11 +39,10 @@ import com.deepseekbuddy.app.data.ConversationItem
 import com.deepseekbuddy.app.data.PersonaRepository
 import com.deepseekbuddy.app.ui.common.AvatarView
 import com.deepseekbuddy.app.ui.common.RoundTextField
+import com.deepseekbuddy.app.ui.theme.PersonaColors
 import com.deepseekbuddy.app.util.PinyinSort
 
-/**
- * 通讯录：好友列表按姓名首字母排序 + 查询；上方查询框与新建角色上下挨着。
- */
+/** 联系人（Tab）：按关系分组 + 搜索；角色主题色卡片行 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContactsScreen(
@@ -65,12 +67,11 @@ fun ContactsScreen(
     val groups = remember(filtered) {
         filtered
             ?.sortedWith(compareBy({ PinyinSort.pinyin(it.persona?.name ?: "") }, { it.persona?.name ?: "" }))
-            ?.groupBy { PinyinSort.initial(it.persona?.name ?: "") }
-            ?.toSortedMap()
+            ?.groupBy { it.persona?.relationship?.ifBlank { "伙伴" } ?: "伙伴" }
     }
 
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text("通讯录") }) },
+        topBar = { CenterAlignedTopAppBar(title = { Text("联系人", style = MaterialTheme.typography.headlineSmall) }) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             // 查询框（上方）+ 新建角色 / 新建群聊（下方挨着）
@@ -81,10 +82,10 @@ fun ContactsScreen(
                 RoundTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("查询好友") },
+                    placeholder = { Text("搜索") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
-                    cornerRadius = 20.dp,
+                    cornerRadius = 22.dp,
                 )
             }
             Row(
@@ -102,7 +103,7 @@ fun ContactsScreen(
                 filtered.isEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            if (q.isBlank()) "还没有好友，点上方「＋ 新建」创建第一个角色" else "没有找到「$q」",
+                            if (q.isBlank()) "还没有好友" else "没有找到「$q」",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -112,7 +113,8 @@ fun ContactsScreen(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         groups!!.forEach { (letter, list) ->
                             item(key = "header_$letter") {
@@ -120,8 +122,8 @@ fun ContactsScreen(
                                     letter,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                                 )
                             }
                             items(list, key = { "c_${it.convId}" }) { item ->
@@ -142,31 +144,39 @@ fun ContactsScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContactRow(item: ConversationItem, onClick: () -> Unit, onLongClick: () -> Unit) {
-    Row(
+    val accent = PersonaColors.of(item.persona?.id, item.persona?.name ?: "")
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .clip(MaterialTheme.shapes.large)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        AvatarView(item.persona?.avatarRef ?: "", 44.dp, fontSize = 22.sp)
-        Column {
-            Text(item.persona?.name ?: "", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(
-                "${item.persona?.genderLabel() ?: ""} · ${item.persona?.bandLabel() ?: ""}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AvatarView(item.persona?.avatarRef ?: "", 48.dp, fontSize = 24.sp, ringColor = accent)
+            Column(Modifier.weight(1f)) {
+                Text(item.persona?.name ?: "", style = MaterialTheme.typography.titleMedium)
+                val sub = item.persona?.spec?.mood?.ifBlank { item.persona?.spec?.signature ?: "" }
+                    ?: ""
+                if (sub.isNotBlank()) {
+                    Text(
+                        sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-private fun com.deepseekbuddy.app.agent.persona.Persona.genderLabel(): String =
-    if (gender == "male") "男生" else if (gender == "female") "女生" else "伙伴"
-
-private fun com.deepseekbuddy.app.agent.persona.Persona.bandLabel(): String = when (ageBand) {
-    "child" -> "萌娃"
-    "elder" -> "长辈"
-    else -> "青年"
-}
