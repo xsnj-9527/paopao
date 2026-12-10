@@ -1,10 +1,12 @@
 package com.deepseekbuddy.app.ui.memory
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,6 +46,7 @@ import com.deepseekbuddy.app.data.SettingsStore
 import com.deepseekbuddy.app.data.local.MemoryEntity
 import com.deepseekbuddy.app.data.local.PersonaEntity
 import com.deepseekbuddy.app.ui.common.RoundTextField
+import com.deepseekbuddy.app.ui.theme.PersonaColors
 import kotlinx.coroutines.launch
 
 /** 记忆管理页：记忆（按角色分组）/ 日历日记 / 行为准则 */
@@ -78,7 +81,7 @@ fun MemoryScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("记忆") },
+                title = { Text("TA 记得的事", style = MaterialTheme.typography.headlineSmall) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -117,11 +120,6 @@ fun MemoryScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("还没有记忆", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "在聊天里说「记住我养猫了」，那个角色会把重要的事记在这里\n\n记忆按角色独立——每个角色只记得你亲口告诉 TA 的事，像真朋友一样",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
@@ -134,34 +132,42 @@ fun MemoryScreen(
                 groups.forEach { (persona, memoryList) ->
                     item(key = "header_${persona?.id ?: 0}") {
                         Text(
-                            if (persona != null) "${persona.name} 知道的" else "未归属（旧数据）",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                            if (persona != null) "${persona.name} 知道的" else "未归属",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = PersonaColors.of(persona?.id, persona?.name ?: ""),
+                            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
                         )
                     }
-                    items(memoryList, key = { it.id }) { memory ->
-                        MemoryRow(
-                            memory = memory,
-                            onDelete = { scope.launch { memories.delete(memory) } },
-                            onTogglePin = { scope.launch { memories.setPinned(memory.id, !memory.pinned) } },
-                        )
+                    items(memoryList.chunked(2), key = { row -> row.first().id }) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { memory ->
+                                Box(Modifier.weight(1f)) {
+                                    MemoryRow(
+                                        memory = memory,
+                                        personaId = persona?.id,
+                                        personaName = persona?.name ?: "",
+                                        onDelete = { scope.launch { memories.delete(memory) } },
+                                        onTogglePin = { scope.launch { memories.setPinned(memory.id, !memory.pinned) } },
+                                    )
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
 
                 // 日历日记（每天一篇，情绪转折 + 关键事件）
                 item(key = "diary_header") {
                     Text(
-                        "日历日记",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "日记",
+                        style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
                     )
                 }
                 if (diaryList.isEmpty()) {
                     item(key = "diary_empty") {
                         Text(
-                            "聊得够多后，会自动生成每天的日记",
+                            "暂无",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -169,12 +175,12 @@ fun MemoryScreen(
                 }
                 items(diaryList, key = { "d_${it.date}" }) { d ->
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -196,14 +202,13 @@ fun MemoryScreen(
                 item(key = "rules_header") {
                     Text(
                         "行为准则",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
                     )
                 }
                 item(key = "rules") {
                     Text(
-                        behaviorRules.ifBlank { "暂无（App 退后台后会自动分析你的聊天，生成行为准则）" },
+                        behaviorRules.ifBlank { "暂无" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -241,37 +246,53 @@ fun MemoryScreen(
 }
 
 @Composable
-private fun MemoryRow(memory: MemoryEntity, onDelete: () -> Unit, onTogglePin: () -> Unit) {
+private fun MemoryRow(
+    memory: MemoryEntity,
+    personaId: Long?,
+    personaName: String,
+    onDelete: () -> Unit,
+    onTogglePin: () -> Unit,
+) {
+    val accent = PersonaColors.of(personaId, personaName)
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(memory.content, style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(memory.content, style = MaterialTheme.typography.bodyLarge)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(shape = RoundedCornerShape(50), color = accent.copy(alpha = 0.14f)) {
+                    Text(
+                        memory.category,
+                        Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                    )
+                }
                 Text(
-                    "${memory.category} · 重要度 ${"★".repeat(memory.importance)}",
+                    "★".repeat(memory.importance),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = accent,
+                    modifier = Modifier.padding(start = 8.dp).weight(1f),
                 )
-            }
-            IconButton(onClick = onTogglePin) {
-                Icon(
-                    Icons.Default.Star,
-                    contentDescription = if (memory.pinned) "取消固定" else "固定",
-                    tint = if (memory.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "删除",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                IconButton(onClick = onTogglePin, modifier = Modifier.padding(0.dp)) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = if (memory.pinned) "取消固定" else "固定",
+                        tint = if (memory.pinned) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "删除",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
