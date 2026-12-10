@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +59,7 @@ fun MyProfileScreen(
     val userBio by settings.userBio.collectAsState(initial = "")
 
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text("我的") }) },
+        topBar = { CenterAlignedTopAppBar(title = { Text("我", style = MaterialTheme.typography.headlineSmall) }) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -75,15 +76,16 @@ fun MyProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(MaterialTheme.colorScheme.surface)
                     .clickable(onClick = onOpenProfileEdit)
-                    .padding(vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
             ) {
                 AvatarView(userAvatar, 64.dp, fontSize = 30.sp)
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
                     Text(userName.ifBlank { "我" }, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        userBio.ifBlank { "点击编辑个人资料，让角色更了解你" },
+                        userBio,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -93,12 +95,13 @@ fun MyProfileScreen(
                 Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            MenuRow(Icons.Filled.Face, "头像", "卡通或图库照片（可裁剪）", onOpenAvatar)
-            MenuRow(Icons.Filled.Star, "外观", "浅色 / 深色 / 跟随系统", onOpenAppearance)
-            MenuRow(Icons.Filled.Settings, "设置", "连接 · 模型 · 隐私 · 时空胶囊", onOpenSettings)
-            MenuRow(Icons.Filled.List, "便签", "聊天中记下的便签", onOpenNotes)
-            MenuRow(Icons.Filled.Info, "记忆", "记忆 · 日记 · 行为准则", onOpenMemory)
-            MenuRow(Icons.Filled.Favorite, "收藏", "收藏的聊天消息", onOpenFavorites)
+            MenuRow(Icons.Filled.Share, "双端同步", "未配对", onOpenSettings)
+            MenuRow(Icons.Filled.Face, "头像", "", onOpenAvatar)
+            MenuRow(Icons.Filled.Star, "外观", "", onOpenAppearance)
+            MenuRow(Icons.Filled.Settings, "设置", "", onOpenSettings)
+            MenuRow(Icons.Filled.List, "便签", "", onOpenNotes)
+            MenuRow(Icons.Filled.Info, "记忆", "", onOpenMemory)
+            MenuRow(Icons.Filled.Favorite, "收藏", "", onOpenFavorites)
         }
     }
 }
@@ -108,19 +111,20 @@ private fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clip(RoundedCornerShape(26.dp))
+            .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.padding(start = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 14.dp))
+        if (desc.isNotBlank()) {
             Text(
                 desc,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 10.dp),
             )
         }
         Spacer(Modifier.weight(1f))
