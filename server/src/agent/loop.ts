@@ -99,6 +99,7 @@ export class AgentEngine {
           return { answer: finalText, trace }
         }
 
+        const results: { call: (typeof resp.toolCalls)[number]; success: boolean; message: string }[] = []
         for (const call of resp.toolCalls) {
           throwIfAborted(signal)
           trace.toolCall(round, call.name, call.argumentsJson)
@@ -110,23 +111,33 @@ export class AgentEngine {
           if (risk === 'forbidden') {
             result = { success: false, message: '该操作已被用户禁用' }
           } else if (risk === 'confirm') {
-            const allowed = onConfirmRequest === undefined
-              ? false
-              : await onConfirmRequest(call.name, call.argumentsJson)
-            result = allowed
-              ? await this.registry.execute(call.name, call.argumentsJson, toolCtx)
-              : { success: false, message: '用户拒绝了该操作' }
+            if (onConfirmRequest === undefined) {
+              result = { success: false, message: '用户拒绝了该操作' }
+            } else {
+              const allowed = await onConfirmRequest(call.name, call.argumentsJson)
+              throwIfAborted(signal)
+              result = allowed
+                ? await this.registry.execute(call.name, call.argumentsJson, toolCtx)
+                : { success: false, message: '用户拒绝了该操作' }
+            }
           } else {
             result = await this.registry.execute(call.name, call.argumentsJson, toolCtx)
           }
 
           trace.toolResult(round, call.name, result.success, result.message, Date.now() - started)
+          results.push({ call, success: result.success, message: result.message })
+        }
 
-          // 回填顺序不能变：assistant 的 tool_calls 必须在 tool 结果之前
-          messages.push({ role: 'assistant', content: null, toolCalls: [call] })
+        // 保留原始模型轮次：一条 assistant 带正文与整组 tool_calls，其后每个调用各一条 tool
+        messages.push({
+          role: 'assistant',
+          content: resp.text !== '' ? resp.text : null,
+          toolCalls: [...resp.toolCalls],
+        })
+        for (const { call, success, message } of results) {
           messages.push({
             role: 'tool',
-            content: result.success ? `成功：${result.message}` : `失败：${result.message}`,
+            content: success ? `成功：${message}` : `失败：${message}`,
             toolCallId: call.id,
           })
         }

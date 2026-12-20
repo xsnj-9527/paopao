@@ -9,6 +9,7 @@ import {
   buildTools, ok, ToolRegistry,
   type RiskLevel, type Tool, type ToolContext, type ToolResult,
 } from '../src/tools/index.ts'
+import { Trace } from '../src/trace.ts'
 import { DEFAULT_CONFIG, type AgentConfig, type ChatMessage } from '../src/types.ts'
 import { check, deepEq, eq, section, summary, throws } from './helpers.ts'
 
@@ -305,6 +306,131 @@ section('[10] 同名调用有失败且下一轮再用同名工具')
   deepEq('重复读快照摘要一致', snap2.summary, snap1.summary)
   deepEq('重复读快照工具摘要一致', snap2.summary.toolCalls, snap1.summary.toolCalls)
   eq('第二次读快照后条数不变', snap2.summary.toolCalls.length, 3)
+}
+
+section('[11] 取消后的迟到确认')
+{
+  const runConfirm = async (outcome: boolean, abortBeforeRelease: boolean) => {
+    const tool = new ProbeTool('send', 'confirm')
+    const client = toolThenText('send', '{}', '不应进入下一轮')
+    const controller = new AbortController()
+    const trace = new Trace('cancel_after_confirm')
+    let releaseConfirm!: (allowed: boolean) => void
+    let signalStarted!: () => void
+    const confirmStarted = new Promise<void>((resolve) => { signalStarted = resolve })
+    const confirmPromise = new Promise<boolean>((resolve) => { releaseConfirm = resolve })
+    let confirmCalls = 0
+    let succeeded = false
+    let error: unknown
+    const running = run(new ToolRegistry([tool]), client, {
+      signal: controller.signal,
+      trace,
+      onConfirmRequest: () => { confirmCalls += 1; signalStarted(); return confirmPromise },
+    }).then(() => { succeeded = true }).catch((e: unknown) => { error = e })
+    await confirmStarted
+    if (abortBeforeRelease) controller.abort()
+    releaseConfirm(outcome)
+    await running
+    return { tool, client, trace, confirmCalls, succeeded, error }
+  }
+
+  for (const [label, outcome] of [['取消后迟到同意', true], ['取消后迟到拒绝', false]] as const) {
+    const r = await runConfirm(outcome, true)
+    check(`${label}：抛 AbortError`, !r.succeeded && r.error instanceof DOMException && r.error.name === 'AbortError',
+      r.error instanceof Error ? `${r.error.name}: ${r.error.message}` : String(r.error))
+    eq(`${label}：确认只请求一次`, r.confirmCalls, 1)
+    eq(`${label}：工具执行 0 次`, r.tool.executions, 0)
+    eq(`${label}：不请求下一轮`, r.client.callCount, 1)
+    check(`${label}：轨迹保留取消错误`, r.trace.snapshot().events.some((e) => e.type === 'error' && /取消/.test(e.message)))
+    check(`${label}：不记录工具结果`, !r.trace.snapshot().events.some((e) => e.type === 'tool_result'))
+  }
+
+  {
+    const r = await runConfirm(true, false)
+    eq('未取消同意：成功返回', r.succeeded, true)
+    eq('未取消同意：工具执行一次', r.tool.executions, 1)
+    eq('未取消同意：请求下一轮', r.client.callCount, 2)
+    eq('未取消同意：轨迹记成功', r.trace.snapshot().summary.toolCalls[0]?.success, true)
+  }
+  {
+    const r = await runConfirm(false, false)
+    eq('未取消拒绝：成功返回', r.succeeded, true)
+    eq('未取消拒绝：工具不执行', r.tool.executions, 0)
+    eq('未取消拒绝：请求下一轮', r.client.callCount, 2)
+    eq('未取消拒绝：轨迹记失败', r.trace.snapshot().summary.toolCalls[0]?.success, false)
+    check('未取消拒绝：回填拒绝', (r.trace.snapshot().summary.toolCalls[0]?.message ?? '').includes('拒绝'))
+  }
+}
+
+section('[12] 多工具回填保留原始模型轮次')
+{
+  const ports = inMemoryPorts()
+  const noteArgs = JSON.stringify({ title: '买牛奶', content: '买一盒牛奶' })
+  const preamble = '我来帮你把几件事一起办好。'
+  const client = new ScriptedClient([
+    {
+      text: preamble,
+      toolCalls: [
+        { id: 'call_a', name: 'create_note', argumentsJson: noteArgs },
+        { id: 'call_b', name: '不存在的工具', argumentsJson: '{}' },
+        { id: 'call_c', name: 'get_time', argumentsJson: '{}' },
+      ],
+    },
+    { text: '都处理好了' },
+  ])
+  const { answer, trace } = await run(buildTools(ports), client)
+
+  eq('最终回答保留开场说明', answer, `${preamble}都处理好了`)
+  eq('模型被请求两次', client.callCount, 2)
+
+  // 下一轮请求里的真实消息结构：只有一条 assistant，其后才是三条 tool
+  const msgs = client.calls[1]?.messages ?? []
+  deepEq('下一轮消息角色序列', msgs.map((m) => m.role), ['system', 'user', 'assistant', 'tool', 'tool', 'tool'])
+  const assistants = msgs.filter((m) => m.role === 'assistant')
+  eq('只出现一条 assistant', assistants.length, 1)
+  eq('assistant 保留原始正文', assistants[0]?.content, preamble)
+  deepEq('assistant 保留整组 tool_calls 的 id', (assistants[0]?.toolCalls ?? []).map((c) => c.id), ['call_a', 'call_b', 'call_c'])
+  deepEq('assistant 保留整组 tool_calls 的名称', (assistants[0]?.toolCalls ?? []).map((c) => c.name), ['create_note', '不存在的工具', 'get_time'])
+  deepEq('assistant 保留整组 tool_calls 的原始参数', (assistants[0]?.toolCalls ?? []).map((c) => c.argumentsJson), [noteArgs, '{}', '{}'])
+
+  const toolMsgs = msgs.filter((m) => m.role === 'tool')
+  eq('每个调用各一条 tool 回填', toolMsgs.length, 3)
+  deepEq('tool 按原顺序对应 tool_call_id', toolMsgs.map((m) => m.toolCallId), ['call_a', 'call_b', 'call_c'])
+  check('每个 tool_call_id 都对应 assistant 的同序调用', toolMsgs.every((m, i) => m.toolCallId === assistants[0]?.toolCalls?.[i]?.id))
+  eq('tool_call_id 不重复', new Set(toolMsgs.map((m) => m.toolCallId)).size, 3)
+  check('第一条回填是便签成功', (toolMsgs[0]?.content ?? '').startsWith('成功：') && (toolMsgs[0]?.content ?? '').includes('买牛奶'), toolMsgs[0]?.content)
+  check('未知工具这条也回填了失败', (toolMsgs[1]?.content ?? '').startsWith('失败：') && (toolMsgs[1]?.content ?? '').includes('未知工具'), toolMsgs[1]?.content)
+  check('第三条回填是时间成功', (toolMsgs[2]?.content ?? '').startsWith('成功：') && (toolMsgs[2]?.content ?? '').includes('当前时间'), toolMsgs[2]?.content)
+
+  const calls = trace.snapshot().summary.toolCalls
+  deepEq('trace 按原顺序记三条', calls.map((c) => c.name), ['create_note', '不存在的工具', 'get_time'])
+  deepEq('trace 成功状态不丢不串位', calls.map((c) => c.success), [true, false, true])
+  deepEq('未知工具没有产生便签', (await ports.notes.list()).map((n) => n.title), ['买牛奶'])
+
+  // 单工具：有正文时同样只保留一条 assistant；无正文时保持旧形状（content 为 null）
+  const singleClient = new ScriptedClient([
+    { text: '我来看看时间。', toolCalls: [{ id: 'call_only', name: 'get_time', argumentsJson: '{}' }] },
+    { text: '好的' },
+  ])
+  await run(buildTools(inMemoryPorts()), singleClient)
+  const singleMsgs = singleClient.calls[1]?.messages ?? []
+  deepEq('单工具下一轮角色序列', singleMsgs.map((m) => m.role), ['system', 'user', 'assistant', 'tool'])
+  eq('单工具保留原始正文', singleMsgs.filter((m) => m.role === 'assistant')[0]?.content, '我来看看时间。')
+  eq('单工具 tool_call_id 配对', singleMsgs.find((m) => m.role === 'tool')?.toolCallId, 'call_only')
+
+  const plainClient = toolThenText('get_time', '{}', '好的')
+  await run(buildTools(inMemoryPorts()), plainClient)
+  const plainAssistant = (plainClient.calls[1]?.messages ?? []).filter((m) => m.role === 'assistant')
+  eq('单工具无正文时 assistant 仍只有一条', plainAssistant.length, 1)
+  eq('单工具无正文时 content 为 null', plainAssistant[0]?.content ?? null, null)
+  eq('单工具无正文时 tool_calls 只有一项', plainAssistant[0]?.toolCalls?.length, 1)
+
+  // 纯文本：没有工具调用时不额外拼 assistant/tool 消息
+  const textClient = new ScriptedClient([{ text: '你好呀' }])
+  const textRun = await run(buildTools(inMemoryPorts()), textClient)
+  eq('纯文本直接返回', textRun.answer, '你好呀')
+  eq('纯文本只请求一次模型', textClient.callCount, 1)
+  deepEq('纯文本请求里没有 assistant/tool 回填', (textClient.calls[0]?.messages ?? []).map((m) => m.role), ['system', 'user'])
 }
 
 summary('Agent 循环')
