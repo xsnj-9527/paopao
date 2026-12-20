@@ -14,6 +14,16 @@ import { buildTools } from './tools/index.ts'
 import { Trace } from './trace.ts'
 import { DEFAULT_CONFIG, type AgentConfig, type ChatMessage, type LlmClient } from './types.ts'
 
+/** 带 HTTP 状态码的请求错误：非法 JSON → 400、请求体过大 → 413，由顶层捕获映射为响应状态而非 500。 */
+class HttpError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'HttpError'
+    this.status = status
+  }
+}
+
 export interface ServerOptions {
   ports?: Ports
   config?: Partial<AgentConfig>
@@ -57,7 +67,7 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
   const server = createHttpServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       if (!res.headersSent) {
-        const status = e instanceof SyncError ? e.status : 500
+        const status = e instanceof SyncError ? e.status : e instanceof HttpError ? e.status : 500
         res.writeHead(status, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }))
       } else {
@@ -213,6 +223,8 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
       const message = e instanceof Error ? e.message : String(e)
       trace.error(message)
       session.traces.push(trace)
+      // 与成功分支同一裁剪：异常轨迹也只保留最近 20 条，避免失败运行无限堆积
+      while (session.traces.length > 20) session.traces.shift()
       sse(res, 'error', { message })
     } finally {
       res.end()
@@ -250,7 +262,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   for await (const chunk of req) {
     const buf = chunk as Buffer
     size += buf.length
-    if (size > 1_000_000) throw new Error('请求体过大')
+    if (size > 1_000_000) throw new HttpError(413, '请求体过大')
     chunks.push(buf)
   }
   if (chunks.length === 0) return {}
@@ -258,6 +270,6 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
     const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
   } catch {
-    throw new Error('请求体不是合法 JSON')
+    throw new HttpError(400, '请求体不是合法 JSON')
   }
 }

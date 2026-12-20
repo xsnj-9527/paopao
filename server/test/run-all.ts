@@ -18,6 +18,7 @@ const steps: { name: string; cmd: string; args: string[] }[] = [
   { name: '工具层', cmd: process.execPath, args: [join(here, 'tools.test.ts')] },
   { name: 'Agent 循环', cmd: process.execPath, args: [join(here, 'agent-loop.test.ts')] },
   { name: 'HTTP + SSE 端到端', cmd: process.execPath, args: [join(here, 'sse.test.ts')] },
+  { name: '边界回归（personaId=-1 / baseUrl 尾斜杠 / 400 / 413 / 异常轨迹裁剪）', cmd: process.execPath, args: [join(here, 'boundary.test.ts')] },
   { name: '双端同步协议（配对 / push / pull / LWW）', cmd: process.execPath, args: [join(here, 'sync.test.ts')] },
   { name: '跨实现差分（复用泡泡用例集）', cmd: process.execPath, args: [join(here, 'eval-parity.test.ts')] },
 ]

@@ -49,7 +49,8 @@ export class OpenAiCompatClient implements LlmClient {
       ...(tools.length > 0 ? { tools } : {}),
     }
 
-    const res = await fetch(`${this.config.baseUrl}/chat/completions`, {
+    // baseUrl 可能带尾斜杠，去掉后再拼，避免出现 //chat/completions
+    const res = await fetch(`${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',

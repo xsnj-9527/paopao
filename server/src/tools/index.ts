@@ -151,8 +151,8 @@ export class RememberFactTool implements Tool {
   }
 
   async execute(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
-    // 群聊场景 personaId 为 0 时不写长期记忆 —— 与安卓版同一策略
-    if (ctx.personaId === '' || ctx.personaId === '0') {
+    // 群聊场景 personaId 为 0 时不写长期记忆 —— 与安卓版同一策略；'-1' 为无角色哨兵（安卓 Long -1），同样拒绝
+    if (ctx.personaId === '' || ctx.personaId === '0' || ctx.personaId === '-1') {
       return fail('群聊里先不记啦，私聊的时候告诉我，我会好好记住的')
     }
     const content = str(args.content)?.trim()
