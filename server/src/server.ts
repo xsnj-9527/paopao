@@ -21,6 +21,8 @@ export interface ServerOptions {
   /** 每个会话保留多少条历史。 */
   historyLimit?: number
   timeZone?: string
+  /** 注入式时钟（测试冻结时间用）；不给就用 Date.now。 */
+  now?: () => number
 }
 
 interface Session {
@@ -130,9 +132,13 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
     })
     res.flushHeaders?.()
 
-    // 客户端断开 → 取消本次运行，别让模型请求空转
+    // 客户端断开 → 取消本次运行，别让模型请求空转。
+    // 必须绑 res 而非 req：req 已在 readJson 时读完，close 多半已错过；
+    // res 的 close 在正常 res.end() 后也会触发，所以用 writableEnded 区分真断连与正常结束。
     const controller = new AbortController()
-    req.on('close', () => controller.abort())
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort()
+    })
 
     const trace = new Trace(sessionId)
     const personaId = typeof body.personaId === 'string' ? body.personaId : '1'
@@ -149,18 +155,15 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
         signal: controller.signal,
         trace,
         timeZone,
+        now: options.now,
         onDelta: (t) => sse(res, 'delta', { text: t }),
         onReasoning: (t) => sse(res, 'reasoning', { text: t }),
+        // 工具事件在执行过程中即时推送（与 README 承诺一致），不再等 run() 返回后事后补推
+        onToolCall: (name, argumentsJson) => sse(res, 'tool_call', { name, argumentsJson }),
+        onToolResult: (name, success, message, durationMs) =>
+          sse(res, 'tool_result', { name, success, message, durationMs }),
         onConfirmRequest: async () => true,
       })
-
-      // 把这一轮的工具事件补推给前端（trace 里已有，这里是给「实时可视化」用的）
-      for (const ev of finished.snapshot().events) {
-        if (ev.type === 'tool_call') sse(res, 'tool_call', { name: ev.name, argumentsJson: ev.argumentsJson })
-        if (ev.type === 'tool_result') {
-          sse(res, 'tool_result', { name: ev.name, success: ev.success, message: ev.message, durationMs: ev.durationMs })
-        }
-      }
 
       session.history.push({ role: 'user', content: text })
       session.history.push({ role: 'assistant', content: answer })
@@ -194,6 +197,8 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
 // ── 小工具 ────────────────────────────────────────────────────────────────
 
 function sse(res: ServerResponse, event: string, data: unknown): void {
+  // 客户端已断开时别再往已销毁的响应上写
+  if (res.writableEnded || res.destroyed) return
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
 }
 

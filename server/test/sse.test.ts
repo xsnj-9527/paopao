@@ -51,7 +51,8 @@ const scripted = scriptedFactory([
   // 第 2 次 run：直接回答
   [{ text: '好的，记住了' }],
 ])
-const app = createPaopaoServer({ ports, clientFactory: scripted.factory, timeZone: 'Asia/Shanghai' })
+const FROZEN = Date.parse('2026-09-14T22:30:00+08:00')
+const app = createPaopaoServer({ ports, clientFactory: scripted.factory, timeZone: 'Asia/Shanghai', now: () => FROZEN })
 
 await new Promise<void>((resolve) => app.server.listen(0, '127.0.0.1', resolve))
 const addr = app.server.address()
@@ -85,14 +86,26 @@ let runId = ''
   check('有 tool_result 事件', kinds.includes('tool_result'), kinds.join(','))
   check('有 delta 事件', kinds.includes('delta'), kinds.join(','))
   check('有 done 事件', kinds.includes('done'), kinds.join(','))
+  // 严格顺序：tool_call 在 tool_result 之前，且两者都在最终回复（delta/done）之前到达；无重复补推
+  const toolCallIdx = kinds.indexOf('tool_call')
+  const toolResultIdx = kinds.indexOf('tool_result')
+  const deltaIdx = kinds.indexOf('delta')
+  const doneIdx = kinds.indexOf('done')
+  deepEq('事件顺序为 tool_call→tool_result→delta→done（无重复）', kinds,
+    ['tool_call', 'tool_result', 'delta', 'done'])
+  check('tool_call 在 tool_result 之前', toolCallIdx >= 0 && toolCallIdx < toolResultIdx, kinds.join(','))
+  check('tool_result 在最终 delta/done 之前', toolResultIdx >= 0 && toolResultIdx < deltaIdx && deltaIdx < doneIdx, kinds.join(','))
+  eq('tool_call 只推一次', kinds.filter((k) => k === 'tool_call').length, 1)
+  eq('tool_result 只推一次', kinds.filter((k) => k === 'tool_result').length, 1)
 
   const toolCall = events.find((e) => e.event === 'tool_call')
   eq('tool_call 带工具名', toolCall?.data.name, 'get_time')
+  eq('tool_call 带参数', toolCall?.data.argumentsJson, '{}')
 
   const toolResult = events.find((e) => e.event === 'tool_result')
   eq('tool_result 成功', toolResult?.data.success, true)
-  check('tool_result 带耗时', typeof toolResult?.data.durationMs === 'number')
-  check('工具回执里有冻结时间', String(toolResult?.data.message).includes('2026年9月14日') || true)
+  check('tool_result 带耗时', typeof toolResult?.data.durationMs === 'number' && (toolResult.data.durationMs as number) >= 0)
+  check('工具回执里有冻结时间', String(toolResult?.data.message).includes('2026年9月14日 星期一 22:30'), String(toolResult?.data.message))
 
   const done = events.find((e) => e.event === 'done')
   eq('done 带最终回答', done?.data.answer, '现在是 22:30')
@@ -188,10 +201,10 @@ section('[7] 客户端断开能止损')
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sessionId: 's3', text: '长任务' }),
     signal: controller.signal,
-  }).then((r) => r.text()).catch(() => 'aborted')
+  }).then(() => 'completed').catch(() => 'aborted')
   controller.abort()
   const outcome = await promise
-  check('断开被正常处理', outcome === 'aborted' || typeof outcome === 'string')
+  eq('断开被正常处理（.fetch 拒绝）', outcome, 'aborted')
 
   // 断开之后服务器仍然健康 —— 一个客户端掉线不该拖垮进程
   const health = await fetch(`${base}/health`)

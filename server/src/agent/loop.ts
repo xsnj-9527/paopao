@@ -26,6 +26,9 @@ export interface RunOptions {
   /** 流式增量回调，直接喂给 SSE。 */
   onDelta?: (text: string) => void
   onReasoning?: (text: string) => void
+  /** 工具事件实时回调：在执行前 / 执行后立即触发，直接喂给 SSE，不要等整轮结束。 */
+  onToolCall?: (name: string, argumentsJson: string) => void
+  onToolResult?: (name: string, success: boolean, message: string, durationMs: number) => void
   /** 已经存在的 trace；不给就内部新建一个。 */
   trace?: Trace
   now?: () => number
@@ -53,6 +56,7 @@ export class AgentEngine {
     const {
       config, history, userText, systemPrompt, personaId,
       signal, onConfirmRequest, onDelta = () => {}, onReasoning = () => {},
+      onToolCall = () => {}, onToolResult = () => {},
       now = Date.now, timeZone = 'Asia/Shanghai',
     } = options
 
@@ -103,6 +107,7 @@ export class AgentEngine {
         for (const call of resp.toolCalls) {
           throwIfAborted(signal)
           trace.toolCall(round, call.name, call.argumentsJson)
+          onToolCall(call.name, call.argumentsJson)
 
           const started = Date.now()
           const risk = this.registry.riskOf(call.name)
@@ -124,7 +129,9 @@ export class AgentEngine {
             result = await this.registry.execute(call.name, call.argumentsJson, toolCtx)
           }
 
-          trace.toolResult(round, call.name, result.success, result.message, Date.now() - started)
+          const durationMs = Date.now() - started
+          trace.toolResult(round, call.name, result.success, result.message, durationMs)
+          onToolResult(call.name, result.success, result.message, durationMs)
           results.push({ call, success: result.success, message: result.message })
         }
 
