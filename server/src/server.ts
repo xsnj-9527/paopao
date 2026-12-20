@@ -9,6 +9,7 @@ import { createServer as createHttpServer, type IncomingMessage, type Server, ty
 import { AgentEngine } from './agent/loop.ts'
 import { OpenAiCompatClient } from './llm/client.ts'
 import { inMemoryPorts, type Ports } from './ports.ts'
+import { SyncError, SyncService, type SyncStore } from './sync.ts'
 import { buildTools } from './tools/index.ts'
 import { Trace } from './trace.ts'
 import { DEFAULT_CONFIG, type AgentConfig, type ChatMessage, type LlmClient } from './types.ts'
@@ -23,6 +24,8 @@ export interface ServerOptions {
   timeZone?: string
   /** 注入式时钟（测试冻结时间用）；不给就用 Date.now。 */
   now?: () => number
+  /** 注入同步存储适配器（默认内存实现，可换 SQLite）。 */
+  syncStore?: SyncStore
 }
 
 interface Session {
@@ -34,6 +37,7 @@ interface Session {
 export interface PaopaoServer {
   server: Server
   sessions: Map<string, Session>
+  sync: SyncService
   close(): Promise<void>
 }
 
@@ -46,13 +50,15 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
     options.clientFactory ?? ((c) => new OpenAiCompatClient(c)),
   )
   const sessions = new Map<string, Session>()
+  const sync = new SyncService({ store: options.syncStore, now: options.now })
   const historyLimit = options.historyLimit ?? 20
   const timeZone = options.timeZone ?? 'Asia/Shanghai'
 
   const server = createHttpServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
       if (!res.headersSent) {
-        res.writeHead(500, { 'content-type': 'application/json' })
+        const status = e instanceof SyncError ? e.status : 500
+        res.writeHead(status, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }))
       } else {
         res.end()
@@ -101,6 +107,35 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
 
     if (req.method === 'POST' && url.pathname === '/v1/chat') {
       await handleChat(req, res)
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/sync/pair') {
+      const body = await readJson(req)
+      const code = body.code ?? body.shortCode
+      const result = await sync.exchangePairingCode(code)
+      json(res, 200, result)
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/v1/sync/push') {
+      if (!(await sync.verifyAuthHeader(req.headers.authorization))) {
+        json(res, 401, { error: '未配对或 token 无效' })
+        return
+      }
+      const body = await readJson(req)
+      const result = await sync.push(body.records)
+      json(res, 200, result)
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/v1/sync/pull') {
+      if (!(await sync.verifyAuthHeader(req.headers.authorization))) {
+        json(res, 401, { error: '未配对或 token 无效' })
+        return
+      }
+      const result = await sync.pull(url.searchParams.get('since'))
+      json(res, 200, result)
       return
     }
 
@@ -187,6 +222,7 @@ export function createPaopaoServer(options: ServerOptions = {}): PaopaoServer {
   return {
     server,
     sessions,
+    sync,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()))
