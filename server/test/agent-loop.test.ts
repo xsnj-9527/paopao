@@ -195,4 +195,116 @@ section('[7] 服务端新增能力')
   } catch { /* 预期内 */ }
 }
 
+section('[8] 同名工具多调用参数不串位')
+{
+  const ports = inMemoryPorts()
+  const client = new ScriptedClient([
+    {
+      toolCalls: [
+        { id: 'call_milk', name: 'create_note', argumentsJson: JSON.stringify({ title: '买牛奶', content: '买一盒牛奶' }) },
+        { id: 'call_homework', name: 'create_note', argumentsJson: JSON.stringify({ title: '交作业', content: '把数学作业交了' }) },
+      ],
+    },
+    { text: '两条便签都记好了' },
+  ])
+  const { trace } = await run(buildTools(ports), client)
+  const calls = trace.snapshot().summary.toolCalls
+  const titleOf = (json: string | undefined): unknown => {
+    try { return (JSON.parse(json ?? '{}') as { title?: unknown }).title }
+    catch { return undefined }
+  }
+
+  eq('同轮同名调用记了两条', calls.length, 2)
+  deepEq('调用顺序保持', calls.map((c) => titleOf(c.argumentsJson)), ['买牛奶', '交作业'])
+  check('第一条摘要参数是买牛奶', calls[0]?.argumentsJson.includes('买牛奶'), calls[0]?.argumentsJson)
+  check('第二条摘要参数是交作业', calls[1]?.argumentsJson.includes('交作业'), calls[1]?.argumentsJson)
+  check('第二条摘要参数不指向第一条', !(calls[1]?.argumentsJson.includes('买牛奶')), calls[1]?.argumentsJson)
+  check('第一条结果对应买牛奶', (calls[0]?.message ?? '').includes('买牛奶'), calls[0]?.message)
+  check('第二条结果对应交作业', (calls[1]?.message ?? '').includes('交作业'), calls[1]?.message)
+  deepEq('两条都成功', calls.map((c) => c.success), [true, true])
+  deepEq('实际写入顺序未变', (await ports.notes.list()).map((n) => n.title), ['买牛奶', '交作业'])
+  eq('create_note 汇总次数', trace.snapshot().summary.toolStats.create_note?.calls, 2)
+  eq('create_note 失败次数', trace.snapshot().summary.toolStats.create_note?.failures, 0)
+
+  // 只修记录：回填给模型的顺序与内容不应被改动
+  const toolMsgs = (client.calls[1]?.messages ?? []).filter((m) => m.role === 'tool')
+  check('回填第一条是买牛奶', (toolMsgs[0]?.content ?? '').includes('买牛奶'), toolMsgs[0]?.content)
+  check('回填第二条是交作业', (toolMsgs[1]?.content ?? '').includes('交作业'), toolMsgs[1]?.content)
+}
+
+section('[9] 同名调用夹着别的工具时仍按顺序配对')
+{
+  const ports = inMemoryPorts()
+  const client = new ScriptedClient([
+    {
+      toolCalls: [
+        { id: 'call_milk', name: 'create_note', argumentsJson: JSON.stringify({ title: '买牛奶', content: '买一盒牛奶' }) },
+        { id: 'call_time', name: 'get_time', argumentsJson: '{}' },
+        { id: 'call_homework', name: 'create_note', argumentsJson: JSON.stringify({ title: '交作业', content: '把数学作业交了' }) },
+      ],
+    },
+    { text: '都记好了' },
+  ])
+  const { trace } = await run(buildTools(ports), client)
+  const calls = trace.snapshot().summary.toolCalls
+
+  eq('夹杂调用共记三条', calls.length, 3)
+  deepEq('调用顺序保持', calls.map((c) => c.name), ['create_note', 'get_time', 'create_note'])
+  check('第一条参数是买牛奶', (calls[0]?.argumentsJson ?? '').includes('买牛奶'), calls[0]?.argumentsJson)
+  eq('中间工具参数保持不变', calls[1]?.argumentsJson, '{}')
+  check('第三条参数是交作业', (calls[2]?.argumentsJson ?? '').includes('交作业'), calls[2]?.argumentsJson)
+  check('第三条参数不指向第一条', !(calls[2]?.argumentsJson.includes('买牛奶')), calls[2]?.argumentsJson)
+  check('第一条结果对应买牛奶', (calls[0]?.message ?? '').includes('买牛奶'), calls[0]?.message)
+  check('中间结果对应当前时间', (calls[1]?.message ?? '').includes('当前时间'), calls[1]?.message)
+  check('第三条结果对应交作业', (calls[2]?.message ?? '').includes('交作业'), calls[2]?.message)
+  deepEq('三条都成功', calls.map((c) => c.success), [true, true, true])
+  eq('create_note 汇总次数', trace.snapshot().summary.toolStats.create_note?.calls, 2)
+  eq('create_note 失败次数', trace.snapshot().summary.toolStats.create_note?.failures, 0)
+  eq('get_time 汇总次数', trace.snapshot().summary.toolStats.get_time?.calls, 1)
+  deepEq('实际写入顺序未变', (await ports.notes.list()).map((n) => n.title), ['买牛奶', '交作业'])
+}
+
+section('[10] 同名调用有失败且下一轮再用同名工具')
+{
+  const ports = inMemoryPorts()
+  const client = new ScriptedClient([
+    {
+      toolCalls: [
+        { id: 'call_milk', name: 'create_note', argumentsJson: JSON.stringify({ title: '买牛奶', content: '买一盒牛奶' }) },
+        // 缺 title：这条同名调用应失败，且摘要里仍应是它自己的原始参数
+        { id: 'call_bad', name: 'create_note', argumentsJson: JSON.stringify({ content: '交作业' }) },
+      ],
+    },
+    {
+      toolCalls: [
+        { id: 'call_homework', name: 'create_note', argumentsJson: JSON.stringify({ title: '交作业', content: '把数学作业交了' }) },
+      ],
+    },
+    { text: '处理好了' },
+  ])
+  const { trace } = await run(buildTools(ports), client)
+  const calls = trace.snapshot().summary.toolCalls
+
+  eq('同名调用共记三条', calls.length, 3)
+  deepEq('轮次归属正确', calls.map((c) => c.round), [0, 0, 1])
+  check('第一条参数是买牛奶', (calls[0]?.argumentsJson ?? '').includes('买牛奶'), calls[0]?.argumentsJson)
+  check('失败条参数是它自己的', (calls[1]?.argumentsJson ?? '').includes('交作业'), calls[1]?.argumentsJson)
+  check('失败条参数不指向第一条', !(calls[1]?.argumentsJson.includes('买牛奶')), calls[1]?.argumentsJson)
+  check('下一轮参数是交作业', (calls[2]?.argumentsJson ?? '').includes('交作业'), calls[2]?.argumentsJson)
+  check('下一轮参数不指向更早调用', !(calls[2]?.argumentsJson.includes('买牛奶')), calls[2]?.argumentsJson)
+  deepEq('成功状态按调用分别记录', calls.map((c) => c.success), [true, false, true])
+  check('第一条结果对应买牛奶', (calls[0]?.message ?? '').includes('买牛奶'), calls[0]?.message)
+  check('失败条结果是缺 title', (calls[1]?.message ?? '').includes('title'), calls[1]?.message)
+  check('下一轮结果对应交作业', (calls[2]?.message ?? '').includes('交作业'), calls[2]?.message)
+  eq('create_note 汇总次数', trace.snapshot().summary.toolStats.create_note?.calls, 3)
+  eq('create_note 失败次数', trace.snapshot().summary.toolStats.create_note?.failures, 1)
+  deepEq('失败不写入，实际便签顺序未变', (await ports.notes.list()).map((n) => n.title), ['买牛奶', '交作业'])
+
+  const snap1 = trace.snapshot()
+  const snap2 = trace.snapshot()
+  deepEq('重复读快照摘要一致', snap2.summary, snap1.summary)
+  deepEq('重复读快照工具摘要一致', snap2.summary.toolCalls, snap1.summary.toolCalls)
+  eq('第二次读快照后条数不变', snap2.summary.toolCalls.length, 3)
+}
+
 summary('Agent 循环')

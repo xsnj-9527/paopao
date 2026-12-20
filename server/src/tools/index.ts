@@ -211,14 +211,37 @@ export class ReminderTool implements Tool {
  * 刻意**不用** `new Date(...)` 的宽松解析 —— 它会把「明天早上七点半」这类串
  * 在某些引擎上悄悄解成某个时间，让模型以为参数被接受了。
  */
+const isLeapYear = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+
+const daysInMonth = (year: number, month: number): number => {
+  if (month === 2) return isLeapYear(year) ? 29 : 28
+  return [4, 6, 9, 11].includes(month) ? 30 : 31
+}
+
 export function parseTime(raw: string): number | null {
   const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(raw.trim())
   if (iso === null) return null
   const [, y, mo, d, h, mi, s, , zone] = iso
+  const year = Number(y)
+  const month = Number(mo)
+  const day = Number(d)
+  const hour = Number(h)
+  const minute = Number(mi)
+  const second = Number(s ?? 0)
+  // Date 构造与 Date.parse 都会把不存在的日期进位（2027-02-29 → 3 月 1 日、
+  // 4 月 31 日 → 5 月 1 日、24 时 → 次日），必须先按日历逐项校验、拒绝不存在的日期与超范围值
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null
+  if (hour > 23 || minute > 59 || second > 59) return null
   if (zone === undefined) {
     // 没给时区：按本机时区解释（与安卓版行为一致）
-    const local = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s ?? 0))
+    const local = new Date(year, month - 1, day, hour, minute, second)
     return Number.isNaN(local.getTime()) ? null : local.getTime()
+  }
+  if (zone !== 'Z') {
+    // 数字偏移（如 +08:00 / +0800）同样不能超出范围；Date.parse 对部分写法会进位或默默接受
+    const offsetHour = Number(zone.slice(1, 3))
+    const offsetMinute = Number(zone.replace(':', '').slice(3))
+    if (offsetHour > 23 || offsetMinute > 59) return null
   }
   const norm = zone === 'Z' ? 'Z' : zone.includes(':') ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`
   const parsed = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s ?? '00'}${norm}`)

@@ -139,19 +139,31 @@ export class Trace {
 
   /** 只读快照。外部拿到的永远是副本，改不动内部状态。 */
   snapshot(): { runId: string; sessionId: string; startedAt: number; endedAt?: number; events: TraceEvent[]; summary: TraceSummary } {
-    const toolCalls: ToolCallSummary[] = this.events
-      .filter((e): e is Extract<TraceEvent, { type: 'tool_result' }> => e.type === 'tool_result')
-      .map((e) => ({
-        round: e.round,
-        name: e.name,
-        argumentsJson:
-          (this.events.find(
-            (c) => c.type === 'tool_call' && c.round === e.round && c.name === e.name,
-          ) as Extract<TraceEvent, { type: 'tool_call' }> | undefined)?.argumentsJson ?? '',
-        success: e.success,
-        message: e.message,
-        durationMs: e.durationMs,
-      }))
+    // 同一轮可以有多个同名工具调用：按事件顺序 FIFO 配对，
+    // 使每条 tool_result 摘要对应它自己的 tool_call 参数，
+    // 而不是同名同轮第一条调用的参数。
+    const pendingCalls = new Map<string, string[]>()
+    const toolCalls: ToolCallSummary[] = []
+    for (const e of this.events) {
+      if (e.type === 'tool_call') {
+        const key = `${e.round} ${e.name}`
+        const queue = pendingCalls.get(key)
+        if (queue === undefined) pendingCalls.set(key, [e.argumentsJson])
+        else queue.push(e.argumentsJson)
+      } else if (e.type === 'tool_result') {
+        const key = `${e.round} ${e.name}`
+        const queue = pendingCalls.get(key)
+        const argumentsJson = queue !== undefined && queue.length > 0 ? (queue.shift() as string) : ''
+        toolCalls.push({
+          round: e.round,
+          name: e.name,
+          argumentsJson,
+          success: e.success,
+          message: e.message,
+          durationMs: e.durationMs,
+        })
+      }
+    }
 
     const toolStats: TraceSummary['toolStats'] = {}
     for (const call of toolCalls) {

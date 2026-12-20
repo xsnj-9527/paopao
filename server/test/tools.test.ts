@@ -43,6 +43,37 @@ section('[3] ISO 8601 解析（手写，不依赖 Date 的宽松解析）')
   eq('自然语言被拒绝', parseTime('明天早上七点半'), null)
   eq('空串被拒绝', parseTime(''), null)
   eq('乱写的日期被拒绝', parseTime('2026-13-45T99:99:00+08:00'), null)
+  // 回归：不存在的日期 / 超出范围的时分秒必须拒绝，不能由 Date 构造或 Date.parse 悄悄进位
+  eq('平年 2 月 29 日被拒绝（Z）', parseTime('2027-02-29T12:00:00Z'), null)
+  eq('平年 2 月 29 日被拒绝（+08:00）', parseTime('2027-02-29T12:00:00+08:00'), null)
+  eq('平年 2 月 29 日被拒绝（+0800，无秒）', parseTime('2027-02-29T12:00+0800'), null)
+  eq('平年 2 月 29 日被拒绝（无时区）', parseTime('2027-02-29T12:00:00'), null)
+  eq('闰年 2 月 30 日被拒绝', parseTime('2028-02-30T12:00:00Z'), null)
+  eq('世纪平年 2100-02-29 被拒绝', parseTime('2100-02-29T12:00:00Z'), null)
+  eq('400 年周期 2000-02-29 合法', parseTime('2000-02-29T12:00:00Z'), Date.parse('2000-02-29T12:00:00Z'))
+  eq('闰年 2 月 29 日合法（Z）', parseTime('2028-02-29T12:00:00Z'), Date.parse('2028-02-29T12:00:00Z'))
+  eq('闰年 2 月 29 日合法（紧凑偏移、无秒）', parseTime('2028-02-29T12:00+0800'), Date.parse('2028-02-29T12:00:00+08:00'))
+  eq('闰年 2 月 29 日合法（无时区，按本地）', parseTime('2028-02-29T12:00:00'), new Date(2028, 1, 29, 12, 0, 0).getTime())
+  eq('小月 4 月 31 日被拒绝（Z）', parseTime('2026-04-31T12:00:00Z'), null)
+  eq('小月 4 月 31 日被拒绝（无时区）', parseTime('2026-04-31T12:00:00'), null)
+  eq('小月 6 月 31 日被拒绝（+08:00）', parseTime('2026-06-31T12:00:00+08:00'), null)
+  eq('小月 4 月 30 日合法', parseTime('2026-04-30T12:00:00Z'), Date.parse('2026-04-30T12:00:00Z'))
+  eq('大月 1 月 31 日合法', parseTime('2026-01-31T12:00:00Z'), Date.parse('2026-01-31T12:00:00Z'))
+  eq('1 月 32 日被拒绝', parseTime('2026-01-32T12:00:00Z'), null)
+  eq('零日被拒绝（Z）', parseTime('2026-01-00T12:00:00Z'), null)
+  eq('零日被拒绝（无时区）', parseTime('2026-01-00T12:00:00'), null)
+  eq('零月被拒绝（Z）', parseTime('2026-00-10T12:00:00Z'), null)
+  eq('零月被拒绝（无时区）', parseTime('2026-00-10T12:00:00'), null)
+  eq('13 月被拒绝（无时区）', parseTime('2026-13-01T12:00:00'), null)
+  eq('24 时被拒绝（Z）', parseTime('2026-09-15T24:00:00Z'), null)
+  eq('24 时被拒绝（无时区）', parseTime('2026-09-15T24:00:00'), null)
+  eq('60 分被拒绝（+08:00）', parseTime('2026-09-15T12:60:00+08:00'), null)
+  eq('60 分被拒绝（无时区）', parseTime('2026-09-15T12:60:00'), null)
+  eq('60 秒被拒绝（Z）', parseTime('2026-09-15T12:00:60Z'), null)
+  eq('60 秒被拒绝（无时区）', parseTime('2026-09-15T12:00:60'), null)
+  eq('偏移 60 分被拒绝', parseTime('2026-09-15T12:00:00+08:60'), null)
+  eq('偏移 24 时被拒绝', parseTime('2026-09-15T12:00:00+24:00'), null)
+  eq('23:59:59 合法', parseTime('2026-09-15T23:59:59Z'), Date.parse('2026-09-15T23:59:59Z'))
 }
 
 section('[4] create_note')
@@ -117,6 +148,58 @@ section('[6] create_reminder')
 
   eq('缺 title 失败', (await tool.execute({ triggerAt: '2026-09-15T09:00:00+08:00' }, ctx())).success, false)
   eq('缺 triggerAt 失败', (await tool.execute({ title: 'x' }, ctx())).success, false)
+  eq('非法日期失败后条数不变', (await ports.reminders.list()).length, 1)
+}
+
+section('[6b] create_reminder 拒绝不存在的日期（回归）')
+{
+  const ports = inMemoryPorts()
+  const tool = new ReminderTool(ports.reminders)
+
+  // 创建 2027 年 2 月 29 日（平年，无此日）—— 原实现会悄悄排到 3 月 1 日
+  const leap = await tool.execute({ title: '不存在的闰日', triggerAt: '2027-02-29T09:00:00+08:00' }, ctx())
+  eq('平年 2 月 29 日被拒绝', leap.success, false)
+  check('失败文案提示 ISO 8601 格式', leap.message.includes('ISO 8601'), leap.message)
+  eq('被拒后没有写入提醒列表', (await ports.reminders.list()).length, 0)
+
+  const leapLocal = await tool.execute({ title: '无时区平年 2 月 29 日', triggerAt: '2027-02-29T09:00:00' }, ctx())
+  eq('无时区平年 2 月 29 日被拒绝', leapLocal.success, false)
+  eq('无时区被拒后条数仍 0', (await ports.reminders.list()).length, 0)
+
+  const smallMonth = await tool.execute({ title: '4 月 31 日', triggerAt: '2027-04-31T09:00:00Z' }, ctx())
+  eq('小月 4 月 31 日被拒绝', smallMonth.success, false)
+  eq('小月被拒后条数仍 0', (await ports.reminders.list()).length, 0)
+
+  const zeroDay = await tool.execute({ title: '零日', triggerAt: '2027-01-00T09:00:00+08:00' }, ctx())
+  eq('零日被拒绝', zeroDay.success, false)
+  eq('零日被拒后条数仍 0', (await ports.reminders.list()).length, 0)
+
+  const badHour = await tool.execute({ title: '24 时', triggerAt: '2027-03-01T24:00:00Z' }, ctx())
+  eq('24 时被拒绝', badHour.success, false)
+  eq('非法时分秒被拒后条数仍 0', (await ports.reminders.list()).length, 0)
+
+  // 有效输入仍可调度：Z、带偏移、紧凑偏移、无秒、真实闰日；实际调度时间与写入条数逐一核对
+  const validInputs: { triggerAt: string; millis: number; title: string }[] = [
+    { triggerAt: '2028-02-29T09:00:00Z', millis: Date.parse('2028-02-29T09:00:00Z'), title: '闰日 Z' },
+    { triggerAt: '2028-02-29T09:00:00+08:00', millis: Date.parse('2028-02-29T09:00:00+08:00'), title: '闰日偏移' },
+    { triggerAt: '2028-02-29T09:00+0800', millis: Date.parse('2028-02-29T09:00:00+08:00'), title: '闰日紧凑偏移无秒' },
+    { triggerAt: '2028-02-29T09:00', millis: new Date(2028, 1, 29, 9, 0, 0).getTime(), title: '闰日无时区无秒' },
+  ]
+  for (const v of validInputs) {
+    const r = await tool.execute({ title: v.title, triggerAt: v.triggerAt }, ctx())
+    eq(`${v.title} 成功`, r.success, true)
+  }
+  const afterValid = await ports.reminders.list()
+  eq('合法输入全部写入，共 4 条', afterValid.length, 4)
+  for (let i = 0; i < validInputs.length; i += 1) {
+    eq(`第 ${i + 1} 条实际调度时间`, afterValid[i]?.triggerAtMillis, validInputs[i]?.millis)
+  }
+
+  // 有效格式但已过去，仍走过去时间拒绝
+  const pastLeap = await tool.execute({ title: '过去的闰日', triggerAt: '2024-02-29T09:00:00Z' }, ctx())
+  eq('真实闰日但已过去仍被拒绝', pastLeap.success, false)
+  check('过去拒绝文案不变', pastLeap.message.includes('必须晚于当前时间'), pastLeap.message)
+  eq('过去时间拒绝后条数不变（仍 4）', (await ports.reminders.list()).length, 4)
 }
 
 section('[7] 工具注册表')
